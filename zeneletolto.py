@@ -35,7 +35,7 @@ import urllib.request
 import zipfile
 import zlib
 
-BUILD_SZAM = 18                 # a rebuild szkript növeli minden kiadásnál
+BUILD_SZAM = 19                 # a rebuild szkript növeli minden kiadásnál
 PROGRAM_NEV = "YouTube Letöltő"
 
 APP_MAPPA = os.path.join(os.getenv("LOCALAPPDATA", "."), "ZeneLetolto")
@@ -4266,9 +4266,14 @@ class Lap(tk.Frame, FeluletSegedek):
         self._log(f"   {cimke}: {kell / 1024 / 1024:.0f} MB letöltése "
                   f"(a teljes {teljes / 1024 / 1024:.0f} MB helyett)")
 
-        if not sparse_fajl_letrehozas(cel, teljes):
+        # A webm a letöltött rész végéig tartson, ne tovább. Az ffmpeg ugyanis a
+        # vágás vége utáni csomagig olvas, és ha az már a lyukba esik, bájtonként
+        # keresné a folytatást a fájl végéig: 186 GB-nál ez 20 perc állás 100%-on.
+        # Az mp4-nél a teljes méret kell, mert a sidx csak azzal érvényes.
+        meret = byte_veg if index["tipus"] == "webm" else teljes
+        if not sparse_fajl_letrehozas(cel, meret):
             self._log(f"⚠️ {cimke}: a célmappa nem támogatja a lyukas (sparse) fájlt, "
-                      f"így {teljes / 1024 / 1024 / 1024:.1f} GB helyet foglalna. "
+                      f"így {meret / 1024 / 1024 / 1024:.1f} GB helyet foglalna. "
                       f"Válassz NTFS meghajtót!")
             return None
 
