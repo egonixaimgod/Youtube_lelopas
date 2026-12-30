@@ -11,6 +11,17 @@ echo    YouTube Letolto - Auto Rebuild ^& Release
 echo ==========================================
 echo.
 
+REM --- Kiadni csak a main agrol lehet: a GitHub release is annak a kodjat
+REM     jeloli meg. Jobb itt szolni, mint a build vegen elakadni. ---
+set "AG="
+for /f "delims=" %%a in ('git branch --show-current') do set "AG=%%a"
+if not "%AG%"=="main" (
+    echo [HIBA] Most a "%AG%" agon allsz, kiadni csak a main agrol lehet.
+    echo        Valts at igy: git switch main
+    pause
+    exit /b 1
+)
+
 REM --- Fut-e meg a program? Ha igen, a dist\*.exe zarolva van ---
 tasklist /fi "imagename eq %APPNEV%.exe" 2>nul | find /i "%APPNEV%.exe" >nul
 if %errorlevel%==0 (
@@ -67,7 +78,7 @@ git commit -m "Release: Build %NEW_BUILD% (Auto-Build)"
 git push
 if %ERRORLEVEL% neq 0 (
     echo.
-    echo [!] A git push nem sikerult - ellenorizd a bejelentkezest ^(gh auth login^).
+    echo [HIBA] A git push nem sikerult. Az oka a fenti git uzenetben olvashato.
     pause
     exit /b %ERRORLEVEL%
 )
