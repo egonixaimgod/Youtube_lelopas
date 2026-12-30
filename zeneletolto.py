@@ -35,7 +35,7 @@ import urllib.request
 import zipfile
 import zlib
 
-BUILD_SZAM = 15                 # a rebuild szkript növeli minden kiadásnál
+BUILD_SZAM = 16                 # a rebuild szkript növeli minden kiadásnál
 PROGRAM_NEV = "YouTube Letöltő"
 
 APP_MAPPA = os.path.join(os.getenv("LOCALAPPDATA", "."), "ZeneLetolto")
