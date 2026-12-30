@@ -15,8 +15,8 @@ nem kell külön telepíteni. A `yt-dlp`-t naponta frissíti, mert a YouTube gya
 - **🥽 VR / 3D SBS** – a VR180 és 360°-os videókat magától felismeri, és a valódi, szemüvegbe való
   képet tölti le. A fájlnév végére a VR-lejátszók által ismert jelölés kerül (`_180_3D_SBS`,
   `_EAC360`, `_3D_SBS`). Ugyanez a videó a Videó módban lapos (2D) változatban is letölthető.
-- **Fájltípus** – alapból a **Legjobb minőség** (jellemzően MKV: a legjobb kép és a legjobb hang
-  együtt). MP4 is kérhető a régebbi lejátszókhoz és TV-khez, ahhoz AAC hang jár.
+- **Fájltípus** – alapból a **Legjobb minőség**: a legjobb kép és a legjobb hang együtt, MP4-ben,
+  indexképpel és kitöltött tulajdonságokkal. Kérhető MKV is, vagy AAC hangú MP4 régi TV-khez.
 - **Hangsáv** – több nyelvű videónál az eredeti az alap, de bármelyik szinkron választható
 - **🔴 Élő adás** – a **Leállítás** gombig vesz fel, és lejátszható fájlként menti el
 - **Folytatás** – a megszakított letöltés onnan megy tovább, ahol abbamaradt
@@ -54,8 +54,10 @@ A YouTube a képet és a hangot **külön** tárolja (VP9/AV1/H.264 kép, Opus/A
 össze kell fűzni őket. Ez **újracsomagolás**, nem újrakódolás: a képsáv bitre ugyanaz marad.
 A program soha nem kódol újra videót.
 
-- **MKV**: a legjobb kép + a legjobb hang (Opus). Nézéshez VLC vagy MPC-HC ajánlott.
-- **MP4**: ugyanaz a kép + AAC hang. Az Explorer előnézetet is mutat hozzá.
+- **Legjobb minőség (MP4)**: a legjobb kép + a legjobb hang (Opus). Az Explorer indexképet és
+  tulajdonságokat is mutat hozzá. Nézéshez VLC vagy MPC-HC ajánlott.
+- **MP4 régi TV-hez (AAC)**: ugyanaz a kép + AAC hang, mert az Opust a régi eszközök nem ismerik.
+- **MKV**: ugyanaz a kép + Opus hang, de a Windows nem mutat hozzá tulajdonságokat.
 
 Részletnél az MP4 pontosan a kért időpontban kezdődik. Az MKV néhány másodperccel korábban, mert
 minőségvesztés nélkül csak kulcsképkockánál lehet vágni, és az MKV ezt nem tudja elrejteni.

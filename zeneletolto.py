@@ -35,7 +35,7 @@ import urllib.request
 import zipfile
 import zlib
 
-BUILD_SZAM = 16                 # a rebuild szkript növeli minden kiadásnál
+BUILD_SZAM = 17                 # a rebuild szkript növeli minden kiadásnál
 PROGRAM_NEV = "YouTube Letöltő"
 
 APP_MAPPA = os.path.join(os.getenv("LOCALAPPDATA", "."), "ZeneLetolto")
@@ -1086,7 +1086,10 @@ def ytdlp_alap(kliens=KLIENS_ALAP, gyors=False):
     A `gyors` a teljes fájlok letöltéséhez való: a "dashy" a sima HTTP
     streamet darabokra bontja, így a -N párhuzamosan tudja kérni őket. Egyetlen
     kapcsolat ~6 MB/s-ot ad, négy egyszerre ~36-ot."""
-    parancs = [YTDLP_EXE, "--ignore-config"]
+    # Az --encoding nélkül a yt-dlp.exe a Windows kódlapján ír, és ami abban nincs
+    # benne (？ ｜ ： vagy egy japán cím), azt szó nélkül kihagyja: a kész fájl
+    # neve csonka lenne, és nem találnánk meg. A PYTHONIOENCODING az exére nem hat.
+    parancs = [YTDLP_EXE, "--ignore-config", "--encoding", "utf-8"]
     if os.path.isfile(DENO_EXE):
         parancs += ["--js-runtimes", f"deno:{DENO_EXE}"]
     yt = f"youtube:player_client={kliens}" + (";formats=dashy" if gyors else "")
@@ -1854,16 +1857,74 @@ def hatteres_stilus(alap, hatter):
 # ------------------------------------------------- választék és konténer --
 
 
+def fajl_adatok(info):
+    """A kész fájlba írt adatok (cím, előadó, dátum...). Ugyanazok, amiket a
+    teljes letöltésnél a yt-dlp ír, hogy a részlet és a felvétel is teljes legyen."""
+    datum = str(info.get("release_date") or info.get("upload_date") or "")
+    if re.fullmatch(r"\d{8}", datum):
+        # Elválasztók nélkül a Windows 37009-es évet mutatna.
+        datum = f"{datum[:4]}-{datum[4:6]}-{datum[6:]}"
+    mufaj = info.get("genre") or next(iter(info.get("categories") or []), None)
+    adatok = {
+        "title": info.get("track") or info.get("title"),
+        "artist": info.get("artist") or info.get("creator") or info.get("uploader"),
+        "album": info.get("album"),
+        "date": datum,
+        "genre": mufaj,
+        "comment": info.get("webpage_url"),
+        "description": info.get("description"),
+    }
+    return {kulcs: str(ertek) for kulcs, ertek in adatok.items() if ertek}
+
+
+def ffmetadata(info, kezd=0, veg=None, boritokep=None):
+    """Az adatok és a [kezd, veg] közé eső fejezetek az ffmpeg saját szöveges
+    formátumában. Fájlból megy, mert a leírás (és az .opus borítóképe) hosszabb
+    lehet, mint egy parancssor."""
+    def biztos(ertek):
+        return re.sub(r"([=;#\\\n])", r"\\\1", ertek.replace("\r", "").replace("\0", ""))
+
+    sorok = [";FFMETADATA1"]
+    adatok = fajl_adatok(info)
+    if boritokep:
+        # Az ogg a borítót nem külön sávként, hanem szöveges mezőként tárolja,
+        # a FLAC képblokkjának formájában.
+        with open(boritokep, "rb") as f:
+            kep = f.read()
+        mime = b"image/jpeg"
+        blokk = (struct.pack(">II", 3, len(mime)) + mime
+                 + struct.pack(">IIIIII", 0, 0, 0, 0, 0, len(kep)) + kep)
+        adatok["METADATA_BLOCK_PICTURE"] = base64.b64encode(blokk).decode("ascii")
+    sorok += [f"{kulcs}={biztos(ertek)}" for kulcs, ertek in adatok.items()]
+    for fejezet in info.get("chapters") or []:
+        eleje = max(float(fejezet.get("start_time") or 0), kezd) - kezd
+        vege = float(fejezet.get("end_time") or 0)
+        vege = (min(vege, veg) if veg else vege) - kezd
+        if vege - eleje >= 0.5:
+            sorok += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={eleje * 1000:.0f}",
+                      f"END={vege * 1000:.0f}",
+                      f"title={biztos(str(fejezet.get('title') or ''))}"]
+    return "\n".join(sorok) + "\n"
+
+
+# Ezeket az MP4 szabványosan, érintetlenül tárolja; minden más MKV-ba kerül.
+MP4_KEP = ("H.264", "H.265", "AV1", "VP9")
+MP4_HANG = ("AAC", "Opus", "MP3", "AC3", "E-AC3", "FLAC")
+
+
 def konteneres_es_hang(valasztott, kert="auto", nyelv=None):
     """A kimeneti konténer és a hozzá tartozó hangsáv. -> (konténer, hang)
 
-    Az "auto" a lehető legjobb képet ÉS hangot tartja meg érintetlenül: ha
-    bármelyik sáv webm-es (VP9 kép, Opus hang), akkor MKV, különben MP4. MP4
-    kérésére a hang AAC lesz, mert az Opust mp4-ben sok lejátszó nem kezeli. A
-    videósávot egyik ág sem kódolja újra, csak a "doboz" más.
+    Az "auto" a lehető legjobb képet ÉS hangot tartja meg érintetlenül, MP4-ben:
+    a Windows csak ebből olvas indexképet és tulajdonságokat (felbontás, bitráta,
+    hang), és csak ezzel lehet pontos kezdetű részletet vágni. MKV akkor lesz, ha
+    valamelyik kodek nem való MP4-be (régi videók VP8/Vorbis sávja).
+    A kifejezetten kért "mp4" AAC hangot kap, mert az Opust a régi TV-k és
+    lejátszók nem ismerik. A videósávot egyik ág sem kódolja újra.
     A hang None, ha a videósávnak saját hangja van (vagy nincs hang)."""
+    kep_jo = valasztott.get("kodek") in MP4_KEP
     if valasztott.get("sajat_hang"):
-        gyari = "mkv" if valasztott.get("ext") == "webm" else "mp4"
+        gyari = "mp4" if kep_jo or valasztott.get("ext") != "webm" else "mkv"
         return (gyari if kert == "auto" else kert), None
     hang = legjobb_hang(valasztott.get("formats") or [],
                         mp4_baratsagos=kert == "mp4", nyelv=nyelv)
@@ -1871,9 +1932,8 @@ def konteneres_es_hang(valasztott, kert="auto", nyelv=None):
         hang = None
     if kert != "auto":
         return kert, hang
-    webmes = (valasztott.get("ext") == "webm"
-              or (hang and kodek_nev(hang.get("acodec")) in ("Opus", "Vorbis")))
-    return ("mkv" if webmes else "mp4"), hang
+    hang_jo = not hang or kodek_nev(hang.get("acodec")) in MP4_HANG
+    return ("mp4" if kep_jo and hang_jo else "mkv"), hang
 
 
 def valasztekok(adat, minden=False, nyelv=None):
@@ -2702,14 +2762,14 @@ class Lap(tk.Frame, FeluletSegedek):
 
         # Konténerválasztó. FONTOS: egyik változat sem kódol újra semmit, a
         # videósáv bitre azonos - csak a "doboz" más. Az automatikus a legjobb
-        # képet és hangot tartja meg (a YouTube-on ez MKV: VP9/AV1 kép + Opus
-        # hang); MP4-et azért lehet kérni, mert azt a régebbi lejátszók és
-        # TV-k is szeretik - ahhoz viszont AAC hang jár.
+        # képet és hangot tartja meg (a YouTube-on VP9/AV1 kép + Opus hang,
+        # MP4-ben). A külön kérhető MP4 abban más, hogy AAC hang jár hozzá,
+        # mert az Opust a régi TV-k nem ismerik.
         self.konteneres = "auto"
         self.konteneres_nevek = {
             "auto": "Legjobb minőség",
             "mkv": "MKV",
-            "mp4": "MP4 (kompatibilis)",
+            "mp4": "MP4 régi TV-hez (AAC)",
         }
         self.konteneres_valtozo = tk.StringVar(
             value=self.konteneres_nevek[self.konteneres])
@@ -3850,6 +3910,7 @@ class Lap(tk.Frame, FeluletSegedek):
             "azon": info.get("id"),
             "hossz": info.get("duration"),
             "elo": elo,
+            "info": info,
         }
         self.utolso_mappa = mappa
         self._beallitasok_mentese()
@@ -3966,7 +4027,7 @@ class Lap(tk.Frame, FeluletSegedek):
         self._fo_szalon(self._elemzes_atvetel, adat)
         terv.update(formatum=lista[alap_sor(lista, terv["mod"])], vr=adat["vr"],
                     cim=adat["info"].get("title"), azon=adat["info"].get("id"),
-                    hossz=adat["info"].get("duration"), friss=True)
+                    hossz=adat["info"].get("duration"), info=adat["info"], friss=True)
         self.felvetel = (adat["info"].get("live_status") == "is_live"
                          and not terv["playlist"])
         self._log(f"🎬 A legjobb minőséget használom: {terv['formatum']['leiras']}")
@@ -4296,7 +4357,7 @@ class Lap(tk.Frame, FeluletSegedek):
         except OSError:
             return
         for nev in nevek:
-            m = re.fullmatch(r"_felkesz_(\d+)_\d+(_\d+\.\w+|_kesz\.\w+|\.jpg|"
+            m = re.fullmatch(r"_felkesz_(\d+)_\d+(_\d+\.\w+|_kesz\.\w+|_adat\.txt|\.jpg|"
                              r"\.jpg\.nyers)", nev)
             if m and int(m.group(1)) != os.getpid() and not folyamat_el(int(m.group(1))):
                 self._fajlnaplo(f"régi félkész fájl törlése: {nev}")
@@ -4379,24 +4440,24 @@ class Lap(tk.Frame, FeluletSegedek):
             media_fajlok = list(ideiglenes)
             ext = fmt["ext"] if mod == "zene" else konteneres
             boritokep = None
-            if ext != "opus":                # az ogg-ba az ffmpeg nem tud képet tenni
-                self._haladas_beallit(92, "Borítókép…")
-                boritokep = self._boritokep_letoltes(info, alap + ".jpg")
-                if boritokep:
-                    ideiglenes.append(boritokep)
+            self._haladas_beallit(92, "Borítókép…")
+            boritokep = self._boritokep_letoltes(info, alap + ".jpg")
+            if boritokep:
+                ideiglenes.append(boritokep)
             if self._megszakitva:
                 return False
 
             kesz_tmp = f"{alap}_kesz.{ext}"
             ideiglenes.append(kesz_tmp)
-            args = self._vago_parancs(fmt, ext, media_fajlok, boritokep, streamek,
+            args = self._vago_parancs(fmt, ext, media_fajlok,
+                                      None if ext == "opus" else boritokep, streamek,
                                       kezd, veg, nyitokep, mod)
-            for kulcs, ertek in (("title", info.get("title")),
-                                 ("artist", info.get("artist") or info.get("uploader")),
-                                 ("comment", info.get("webpage_url"))):
-                if ertek:
-                    args += ["-metadata", f"{kulcs}={ertek}"]
-            args.append(kesz_tmp)
+            adat_tmp = f"{alap}_adat.txt"
+            ideiglenes.append(adat_tmp)
+            args = self._adatok_bekotese(
+                args, adat_tmp, ffmetadata(
+                    info, nyitokep if ext == "mkv" else kezd, veg,
+                    boritokep if ext == "opus" else None)) + [kesz_tmp]
 
             if ext == "mkv" and mod != "zene" and kezd - nyitokep >= 1:
                 self._log(f"ℹ️ A részlet {kezd - nyitokep:.0f} másodperccel korábban kezdődik "
@@ -4415,6 +4476,17 @@ class Lap(tk.Frame, FeluletSegedek):
             utvonal_felszabaditas(cel)
             for tmp in ideiglenes:
                 csendes_torles(tmp)
+
+    @staticmethod
+    def _adatok_bekotese(args, utvonal, adatok):
+        """Az ffmetadata() szövege utolsó bemenetként. A kapcsolók sorrendje
+        számít: a bemeneteknek a kimeneti kapcsolók (-map, -c) előtt kell állniuk."""
+        with open(utvonal, "w", encoding="utf-8", newline="\n") as f:
+            f.write(adatok)
+        utolso = max(i for i, a in enumerate(args) if a == "-i") + 2
+        n = args.count("-i")
+        return (args[:utolso] + ["-f", "ffmetadata", "-i", utvonal] + args[utolso:]
+                + ["-map_metadata", str(n), "-map_chapters", str(n)])
 
     @staticmethod
     def _hang_kapcsolok(fmt, ext):
@@ -4659,9 +4731,14 @@ class Lap(tk.Frame, FeluletSegedek):
             return False
 
         ext = os.path.splitext(cel)[1][1:]
+        # A borítóképet a yt-dlp már az induláskor letette a félkész mappába.
+        boritokep = next((os.path.join(felkesz, n) for n in _mappa_lista(felkesz)
+                          if n.endswith(".jpg")), None)
         args = []
         for darab in darabok:
             args += ["-i", darab]
+        if boritokep and ext in ("mp3", "m4a", "mp4"):
+            args += ["-i", boritokep]
         for i in range(len(darabok)):
             args += (["-map", f"{i}:a?"] if terv["mod"] == "zene"
                      else ["-map", f"{i}:v?", "-map", f"{i}:a?"])
@@ -4681,9 +4758,19 @@ class Lap(tk.Frame, FeluletSegedek):
                 args += ["-t", f"{hossz:.3f}"]
         except (OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
             self._fajlnaplo(f"a felvétel hossza nem olvasható ki: {e}")
+        if boritokep and ext in ("mp3", "m4a", "mp4"):
+            args += ["-map", f"{len(darabok)}:0", "-c:v", "copy",
+                     f"-disposition:v:{0 if terv['mod'] == 'zene' else 1}",
+                     "attached_pic"]
+        elif boritokep and ext == "mkv":
+            args += ["-attach", boritokep, "-metadata:s:t", "mimetype=image/jpeg",
+                     "-metadata:s:t", "filename=cover.jpg"]
+        args = self._adatok_bekotese(
+            args, os.path.join(felkesz, "adat.txt"),
+            ffmetadata({**terv["info"], "chapters": None}, boritokep=boritokep
+                       if ext == "opus" else None))
         kesz = os.path.join(felkesz, f"kesz.{ext}")
-        jo = self._ffmpeg_futtatas(
-            args + ["-metadata", f"title={terv['cim'] or ''}", kesz])
+        jo = self._ffmpeg_futtatas(args + [kesz])
         if jo and self._fajl_ellenorzes(kesz, terv):
             os.replace(kesz, cel)
             self._log(f"✅ Felvétel elmentve: {os.path.basename(cel)}")
@@ -4748,6 +4835,10 @@ class Lap(tk.Frame, FeluletSegedek):
             "--abort-on-unavailable-fragments",
             "--file-access-retries", "5",
             "--embed-chapters", "--embed-metadata",
+            # A yt-dlp alapból 20091025 alakban írja a dátumot, amiből a Windows
+            # 37009-es évet olvas ki. (A | után üres: dátum nélkül ne írjon semmit.)
+            "--parse-metadata", "%(release_date>%Y-%m-%d,upload_date>%Y-%m-%d|)s"
+                                ":%(meta_date)s",
             # A webp borítót a legtöbb lejátszó nem mutatja, a jpg-t igen.
             "--embed-thumbnail", "--convert-thumbnails", "jpg"]
 
@@ -4789,10 +4880,12 @@ class Lap(tk.Frame, FeluletSegedek):
         azonosítóit, hanem a kiválasztott minőségi szintet kérjük mindegyikre."""
         fmt, mod = terv["formatum"], terv["mod"]
         zene = mod == "zene"
-        konteneres = "mkv" if terv["konteneres"] == "auto" else terv["konteneres"]
+        # A lista videóinak kodekjét előre nem ismerjük, de amit a YouTube a
+        # legjobbként ad (VP9/AV1/H.264 + Opus/AAC), azt az MP4 mind elbírja.
+        konteneres = "mp4" if terv["konteneres"] == "auto" else terv["konteneres"]
         parancs = self._kozos_kapcsolok(KLIENS_ALAP) + ["--yes-playlist"]
 
-        opus = (not fmt or fmt["ext"] != "m4a") if zene else konteneres == "mkv"
+        opus = (not fmt or fmt["ext"] != "m4a") if zene else terv["konteneres"] != "mp4"
         sav = "[protocol^=http][format_id!*=drc]"
         hang = ("ba[acodec^=opus]" if opus else "ba[ext=m4a]") + sav
         hangok = [hang, "ba[protocol^=http]", "ba"]
