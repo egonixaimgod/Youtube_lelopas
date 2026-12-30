@@ -1,21 +1,26 @@
 # YouTube Letöltő
 
 Windows asztali alkalmazás YouTube (és sok más oldal) videóinak és zenéinek letöltéséhez.
-A `yt-dlp`-t és az `ffmpeg`-et első indításkor magától letölti, semmit nem kell külön telepíteni.
+A `yt-dlp`-t, az `ffmpeg`-et és a `deno`-t első indításkor magától letölti (kb. fél perc), semmit
+nem kell külön telepíteni. A `yt-dlp`-t naponta frissíti, mert a YouTube gyakran változik.
 
 ## Funkciók
 
-- **🎵 Zene (MP3)** – választható kimeneti bitráta (128 / 192 / V0 / 256 / **320 kbps**, alapból a
-  legjobb), borítóképpel és metaadatokkal. A forrás hangsáv mindig a legjobb elérhető, és a lista
-  ki is írja – a YouTube Opusban ~130 kbps-t ad, e fölött a nagyobb MP3 bitráta már csak a fájlt
-  hizlalja.
-- **🎬 Videó** – az összes elérhető minőség táblázatban (felbontás, FPS, kodek, méret),
-  a legjobb előre kijelölve
-- **🥽 VR 3D (SBS)** – ugyanaz a minőségválaszték, csak `_3D_SBS` névvel
-  (a forrásnak már side-by-side-nak kell lennie)
-- **Konténer** – alapból a **gyári formátum**, és a legördülő ki is írja, épp melyik az
-  (`Gyári formátum – MKV`). Kézzel átállítható MP4-re vagy MKV-ra.
-  **Egyik sem kódol újra semmit**, csak a „doboz" más
+- **🎬 Videó** – az összes elérhető minőség táblázatban, a legjobb előre kijelölve: 8K, 4K, HDR,
+  60 fps, „1080p Premium". A program pontosan azt a kép- és hangsávot menti el, amit a YouTube
+  tárol, **újrakódolás nélkül**. A „Minden kodek" kapcsolóval a H.264, VP9 és AV1 külön választható.
+- **🎵 Zene** – MP3 (128 / 192 / V0 / 256 / **320 kbps**) borítóképpel, vagy az **eredeti** Opus/AAC
+  hangsáv érintetlenül. Az utóbbinál jobb hang nem létezik: a YouTube ~130 kbps Opust ad, e fölött
+  a nagyobb MP3 bitráta már csak a fájlt hizlalja.
+- **🥽 VR / 3D SBS** – a VR180 és 360°-os videókat magától felismeri, és a valódi, szemüvegbe való
+  képet tölti le. A fájlnév végére a VR-lejátszók által ismert jelölés kerül (`_180_3D_SBS`,
+  `_EAC360`, `_3D_SBS`). Ugyanez a videó a Videó módban lapos (2D) változatban is letölthető.
+- **Fájltípus** – alapból a **Legjobb minőség** (jellemzően MKV: a legjobb kép és a legjobb hang
+  együtt). MP4 is kérhető a régebbi lejátszókhoz és TV-khez, ahhoz AAC hang jár.
+- **Hangsáv** – több nyelvű videónál az eredeti az alap, de bármelyik szinkron választható
+- **🔴 Élő adás** – a **Leállítás** gombig vesz fel, és lejátszható fájlként menti el
+- **Folytatás** – a megszakított letöltés onnan megy tovább, ahol abbamaradt
+- **Ellenőrzés** – minden kész fájlt átvizsgál, és kiírja a valódi felbontást, kodeket és hosszt
 - **✂️ Részlet letöltése csúszkával** – csak egy időintervallum, pl. egy 4 órás videóból a
   `3:00:00`–`3:20:00` rész. Nem a teljes videót tölti le és vágja ki: kiszámolja a szakaszhoz
   tartozó byte-tartományt, és párhuzamos Range kérésekkel tényleg csak azt szedi le.
@@ -39,20 +44,24 @@ A `yt-dlp`-t és az `ffmpeg`-et első indításkor magától letölti, semmit ne
    kiírja a címet, az előnézeti képet, a hosszt és az összes elérhető minőséget.
    Elemzés előtt a többi vezérlő szürke – nincs mit beállítani rajtuk.
 2. Válassz módot (zene / videó / VR) és a listából minőséget.
-3. Ha csak egy részlet kell, pipáld be a **Csak egy részlet letöltése** opciót, és húzd a
-   csúszka két fogantyúját – vagy írd be az időpontokat a mezőkbe (`3:00:00`, `20:15`, `90`).
+3. Ha csak egy részlet kell, kapcsold be a **Csak egy részlet** kapcsolót, és húzd a csúszka
+   két fogantyúját – vagy írd be az időpontokat a mezőkbe (`3:00:00`, `20:15`, `90`).
 4. **↓ Letöltés**. A haladás sávon látszik a százalék, a sebesség és a hátralévő idő.
 
-### Konténer és minőség
+### Fájltípus és minőség
 
-A YouTube DASH-t szolgál ki: a videó és a hang **külön fájlként** érkezik (VP9 → webm,
-AV1/H.264 → mp4, AAC → m4a, Opus → webm), ezért mindig össze kell fűzni őket. Ez az
-összefűzés **újracsomagolás** (`-c copy`), nem újrakódolás – a videósáv bitre ugyanaz marad,
-akármelyik konténert választod. A program soha nem kódol újra videót.
+A YouTube a képet és a hangot **külön** tárolja (VP9/AV1/H.264 kép, Opus/AAC hang), ezért mindig
+össze kell fűzni őket. Ez **újracsomagolás**, nem újrakódolás: a képsáv bitre ugyanaz marad.
+A program soha nem kódol újra videót.
 
-Emiatt jön le egy 4K/8K (jellemzően VP9) videó natívan webm-ként: az „Automatikus" beállítás
-ilyenkor MKV-t ad. MP4-et azért érdemes választani, mert ahhoz mutat előnézetet az Explorer,
-és a régebbi lejátszók/TV-k is jobban szeretik.
+- **MKV**: a legjobb kép + a legjobb hang (Opus). Nézéshez VLC vagy MPC-HC ajánlott.
+- **MP4**: ugyanaz a kép + AAC hang. Az Explorer előnézetet is mutat hozzá.
+
+Részletnél az MP4 pontosan a kért időpontban kezdődik. Az MKV néhány másodperccel korábban, mert
+minőségvesztés nélkül csak kulcsképkockánál lehet vágni, és az MKV ezt nem tudja elrejteni.
+
+**Veszteségmentes forrás a YouTube-on nem létezik**: minden feltöltést tömörítve tárol. Ennél jobb
+minőség viszont onnan nem szedhető le.
 
 ### A minőségekről
 
@@ -67,11 +76,10 @@ A program induláskor összeveti a saját build számát a GitHubon közzétett 
 kiadással. Ha van újabb, felugrik egy ablak **Telepítés** és **Később** gombbal.
 A Telepítés letölti az új exét, lecseréli a futót és újraindítja a programot.
 
-A **„Ne jelenjen meg többé"** jelölő megjegyzett beállítás: mindkét gomb (Telepítés és
-Később) elmenti, és amikor legközelebb előjön az ablak, már bepipálva nyílik. Ha kiveszed
-a pipát, újra kapsz értesítést.
+A **„Ne jelenjen meg többé"** kapcsoló megjegyzett beállítás: mindkét gomb (Telepítés és
+Később) elmenti. Ha kikapcsolod, újra kapsz értesítést.
 
-Bepipálva többet nem ugrik fel magától – de bal alul megmarad egy zöld
+Bekapcsolva többet nem ugrik fel magától – de bal alul megmarad egy zöld
 `● Új verzió: build N` jelzés, amire kattintva bármikor előhozható ugyanez az ablak.
 
 Kézzel bármikor kereshetsz frissítést a lábléc **Frissítés keresése** linkjével.
@@ -81,6 +89,10 @@ Kézzel bármikor kereshetsz frissítést a lábléc **Frissítés keresése** l
 Minden művelet naplózódik az exe melletti `zeneletolto.log` fájlba: a használt yt-dlp/ffmpeg
 verzió, a kiadott parancsok, a letöltött byte-tartományok és a teljes hibaüzenetek.
 A programból a **Naplófájl** gombbal éred el.
+
+## Amit nem tud
+
+Bejelentkezés nincs, ezért a korhatáros, privát és csak tagoknak szóló videók nem tölthetők le.
 
 ## Futtatás forrásból
 
@@ -111,3 +123,8 @@ bármelyik online vagy asztali ico-konverterrel készíthetsz ilyet.
 A jelenlegi ikon egyetlen 512×512-es képet tartalmaz, és ez szándékos: a Windows a nagy
 képből maga skáláz a tálcára, ami ennél a logónál élesebb, mint a fájlba előre beégetett
 16/32 képpontos változatok.
+
+### Betűtípus
+
+A felület az [Inter](https://rsms.me/inter/) betűtípust használja (`betutipus/` mappa, SIL Open Font
+License). A program csak saját magának tölti be, a Windowsba nem telepíti.

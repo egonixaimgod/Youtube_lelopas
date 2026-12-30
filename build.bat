@@ -47,15 +47,16 @@ tasklist /fi "imagename eq %APPNEV%.exe" 2>nul | find /i "%APPNEV%.exe" >nul
 if %errorlevel%==0 (
     echo.
     echo [FIGYELEM] A "%APPNEV%.exe" jelenleg fut, ezert nem irhato felul.
-    set /p VALASZ="Bezarjam most? [i/n] "
-    if /i "%VALASZ%"=="i" (
-        taskkill /f /im "%APPNEV%.exe" >nul 2>&1
-        echo Bezarva.
-    ) else (
+    REM A zarojeles blokkban egy set /p valtozoja meg a regi erteket mutatna,
+    REM ezert "choice": az eredmenye errorlevelkent azonnal lathato.
+    choice /c in /n /m "Bezarjam most? [i/n] "
+    if errorlevel 2 (
         echo Zard be a programot, es inditsd ujra a buildet.
         pause
         exit /b 1
     )
+    taskkill /f /im "%APPNEV%.exe" >nul 2>&1
+    echo Bezarva.
 )
 
 REM --- A naplo NEM torolheto: gyakran az egyetlen nyoma egy hibanak ---
