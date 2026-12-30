@@ -6,7 +6,8 @@ a = Analysis(
     binaries=[],
     # Az ikon a futó ablaknak és a tálcának is kell, ezért be kell csomagolni:
     # a program a sys._MEIPASS mappából tölti be (lásd _ikon_beallitas).
-    datas=[('icon_youtube_letolto.ico', '.')],
+    # A betűtípus (Inter) ugyanígy, licencével együtt (lásd betuk_betoltese).
+    datas=[('icon_youtube_letolto.ico', '.'), ('betutipus', 'betutipus')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
